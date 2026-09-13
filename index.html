@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Official Time — APK.audio</title>
+
+<!--
+    Official Time.
+
+    Modelled on NRC's web clock (nrc.canada.ca/en/web-clock) and deliberately
+    not a copy of it: this page is APK.audio's, it says so at the top, and the
+    number it shows is this bench's time rather than a reading taken from
+    Ottawa. What it borrows is the shape of the answer — one large readout, the
+    zone it is being told in, and, underneath, the honest statement of how far
+    the machine you are sitting at has drifted from it and how much the answer
+    can be trusted.
+
+    ---------------------------------------------------------------- the chain
+
+    A browser cannot ask NRC what time it is. The official time servers speak
+    NTP over UDP and a web page has no socket to speak it with, so any page
+    claiming to show you Ottawa's clock directly is showing you something else.
+    The real chain has three links and this page is honest about all of them:
+
+        NRC  ->  this machine  ->  this page
+
+    NRC disciplines the host, by NTP or by a PHC locked to a grandmaster; the
+    host answers /api/time; this page corrects that answer for the trip it took
+    to arrive. Each link adds uncertainty and the panel at the bottom names it
+    at each stage, because a clock that will not tell you its error is not a
+    measurement, it is a decoration.
+
+    Served from APK:OS/server.py, or this page measures nothing: /api/time is
+    the middle link of that chain, and it is the only link this page can see.
+    Opened from disk, served by TuneOfDay's run.py, or published to apk.audio —
+    where there is no Python at all — the fetch fails and the readout falls back
+    to this browser's own clock, which is the one thing the chain above exists to
+    say is not good enough.
+
+    ------------------------------------------------------ the correction
+
+    Straight NTP, the way it has been done since 1985. Four timestamps per
+    exchange:
+
+        T1  this page asked           T2  the host received
+        T3  the host replied          T4  this page got the answer
+
+        offset = ((T2 - T1) + (T3 - T4)) / 2
+        delay  = (T4 - T1) - (T3 - T2)
+
+    The offset assumes the trip took the same time in both directions, which is
+    the one assumption in here that can be wrong; the delay is what bounds how
+    wrong. So samples are taken in a burst and the one with the SMALLEST delay
+    wins rather than the mean of them being taken — a mean is dragged around by
+    exactly the samples that got stuck behind something, and the quickest
+    round trip is the one with the least room in it to have gone astray.
+-->
+
+<style>
+    /* The government-document look, because it is the right one: a number
+       somebody is going to set a clock by should be set in something plain, on
+       white, with nothing moving near it. The one piece of colour is the rule
+       under the heading and the state of the sync lamp. */
+    :root {
+        --ink: #1c1c1c;
+        --ink-soft: #5a5a5a;
+        --rule: #d8d8d8;
+        --page: #ffffff;
+        --panel: #f5f5f5;
+        --flag: #d3222a;
+        --good: #1a7f37;
+        --warn: #b06000;
+        --bad: #c22;
+        --accent: rgb(244, 144, 44);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+        margin: 0;
+        background: var(--page);
+        color: var(--ink);
+        font-family: "Lato", "Helvetica Neue", Helvetica, Arial, sans-serif;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+    }
+
+    .band { border-top: 4px solid var(--flag); }
+
+    header.masthead {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 18px 24px 10px;
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    .wordmark { font-size: 15px; font-weight: 700; letter-spacing: 0.02em; }
+    .wordmark em { font-style: normal; color: var(--accent); }
+    .masthead .sub { font-size: 13px; color: var(--ink-soft); }
+
+    main { max-width: 980px; margin: 0 auto; padding: 0 24px 48px; }
+
+    h1 {
+        font-size: 26px;
+        font-weight: 700;
+        margin: 18px 0 4px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--rule);
+    }
+    h2 {
+        font-size: 15px;
+        font-weight: 700;
+        margin: 28px 0 8px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--ink-soft);
+    }
+    p { margin: 8px 0; }
+    .lede { font-size: 15px; color: var(--ink-soft); max-width: 62ch; }
+
+    /* ---------------------------------------------------------- the readout */
+
+    .readout {
+        margin: 22px 0 6px;
+        padding: 26px 24px 20px;
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        border-radius: 4px;
+        text-align: center;
+    }
+
+    /* Tabular figures are not a nicety here. Proportional digits change width
+       as they count, so the whole readout twitches sideways once a second and
+       a clock that will not hold still is a clock nobody can read at a glance. */
+    .time {
+        font-size: clamp(46px, 13vw, 104px);
+        font-weight: 300;
+        line-height: 1;
+        letter-spacing: 0.01em;
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+    }
+    .time .frac { font-size: 0.42em; color: var(--ink-soft); }
+    .time .meridiem { font-size: 0.3em; color: var(--ink-soft); margin-left: 0.2em; }
+    .date { margin-top: 10px; font-size: 17px; }
+    .zone-line { margin-top: 2px; font-size: 13px; color: var(--ink-soft); }
+
+    /* Unmeasured. The readout still ticks -- a clock that blanks is less use
+       than a clock that says what it is -- but it stops being presented as
+       official time, because it is this browser's clock with nothing taken
+       out of it. */
+    .readout.is-unverified { border-color: var(--bad); }
+    .readout.is-unverified .time { color: var(--ink-soft); }
+    .unverified-line {
+        margin-top: 10px; font-size: 13px; color: var(--bad);
+        font-weight: 600; letter-spacing: 0.02em;
+    }
+
+    /* -------------------------------------------------------- the controls */
+
+    .controls {
+        display: flex;
+        gap: 18px;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        margin: 16px 0 4px;
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: var(--ink-soft);
+    }
+    select, button {
+        font: inherit;
+        font-size: 14px;
+        padding: 6px 10px;
+        border: 1px solid #9a9a9a;
+        border-radius: 3px;
+        background: #fff;
+        color: var(--ink);
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--ink); }
+
+    .segmented { display: flex; }
+    .segmented button {
+        border-radius: 0;
+        margin-left: -1px;
+        min-width: 62px;
+    }
+    .segmented button:first-child { border-radius: 3px 0 0 3px; margin-left: 0; }
+    .segmented button:last-child { border-radius: 0 3px 3px 0; }
+    .segmented button[aria-pressed="true"] {
+        background: var(--ink);
+        color: #fff;
+        border-color: var(--ink);
+    }
+
+    /* ---------------------------------------------------- drift and quality */
+
+    .drift {
+        margin-top: 18px;
+        padding: 14px 16px;
+        border: 1px solid var(--rule);
+        border-left: 4px solid var(--rule);
+        border-radius: 3px;
+        background: #fafafa;
+        font-size: 15px;
+    }
+    .drift.is-good { border-left-color: var(--good); }
+    .drift.is-warn { border-left-color: var(--warn); }
+    .drift.is-bad  { border-left-color: var(--bad); }
+    .drift strong { font-variant-numeric: tabular-nums; }
+    .drift .why { display: block; margin-top: 4px; font-size: 13px; color: var(--ink-soft); }
+
+    table.facts { border-collapse: collapse; width: 100%; margin-top: 6px; font-size: 14px; }
+    table.facts th, table.facts td {
+        text-align: left;
+        padding: 7px 10px;
+        border-bottom: 1px solid var(--rule);
+        vertical-align: top;
+    }
+    table.facts th { width: 34%; font-weight: 700; color: var(--ink-soft); }
+    table.facts td { font-variant-numeric: tabular-nums; }
+
+    .lamp {
+        display: inline-block;
+        width: 9px; height: 9px;
+        border-radius: 50%;
+        margin-right: 7px;
+        background: #bbb;
+        vertical-align: baseline;
+    }
+    .lamp.is-good { background: var(--good); }
+    .lamp.is-warn { background: var(--warn); }
+    .lamp.is-bad  { background: var(--bad); }
+
+    footer {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 20px 24px 40px;
+        border-top: 1px solid var(--rule);
+        font-size: 13px;
+        color: var(--ink-soft);
+    }
+    footer a { color: #26374a; }
+
+    /* The bench runs dark and this page will sit on a screen beside windows
+       that are. It keeps its document-white by choice — a number to be trusted
+       should look like it was printed — but the surround gives way. */
+    @media (prefers-color-scheme: dark) {
+        body { background: #0f0f0f; }
+        .band, header.masthead, main, footer { background: #fff; }
+        header.masthead, main { padding-top: 1px; }
+        footer { margin-bottom: 0; }
+    }
+</style>
+</head>
+<body>
+
+<div class="band"></div>
+
+<header class="masthead">
+    <span class="wordmark"><em>APK</em>.audio</span>
+    <span class="sub">Time &amp; Frequency · the clock of record for this bench</span>
+</header>
+
+<main>
+    <h1>🕰️ Official time</h1>
+    <p class="lede">
+        Disciplined to the National Research Council's official time of Canada,
+        through the machine this shell is running on. This page is not NRC's and
+        does not speak to Ottawa itself — it shows you what this bench believes,
+        and exactly how far that is from what your own screen believes.
+    </p>
+
+    <div class="readout" id="readout">
+        <div class="time" id="time" role="timer" aria-live="off">--:--:--</div>
+        <div class="date" id="date">—</div>
+        <div class="zone-line" id="zoneLine">—</div>
+        <div class="unverified-line" id="unverified" hidden>Not official time — this browser’s own clock, uncorrected.</div>
+    </div>
+
+    <div class="controls">
+        <div class="field">
+            <label for="zone">Time zone</label>
+            <select id="zone"></select>
+        </div>
+        <div class="field">
+            <label>Clock</label>
+            <div class="segmented">
+                <button type="button" id="fmt12" aria-pressed="false">12 hr</button>
+                <button type="button" id="fmt24" aria-pressed="true">24 hr</button>
+            </div>
+        </div>
+        <div class="field">
+            <label>Reference</label>
+            <button type="button" id="resync">Re-synchronise</button>
+        </div>
+    </div>
+
+    <div class="drift" id="drift">
+        <strong id="driftLine">Measuring…</strong>
+        <span class="why" id="driftWhy">Taking the first exchange with the time source.</span>
+    </div>
+
+    <h2>🔗 The chain</h2>
+    <table class="facts">
+        <tr>
+            <th>Time source</th>
+            <td id="factSource">—</td>
+        </tr>
+        <tr>
+            <th>Host discipline</th>
+            <td id="factSync">—</td>
+        </tr>
+        <tr>
+            <th>Round-trip delay</th>
+            <td id="factDelay">—</td>
+        </tr>
+        <tr>
+            <th>Uncertainty</th>
+            <td id="factUncertainty">—</td>
+        </tr>
+        <tr>
+            <th>Offset applied</th>
+            <td id="factOffset">—</td>
+        </tr>
+        <tr>
+            <th>Last exchange</th>
+            <td id="factLast">—</td>
+        </tr>
+    </table>
+
+    <h2>📏 How this is measured</h2>
+    <p class="lede">
+        Official time reaches this page the way it reaches any clock on a
+        network: not as a number, but as an exchange. The page notes the moment
+        it asked and the moment the answer arrived; the host notes the moment it
+        received the question and the moment it replied. Those four timestamps
+        give both the offset between the two clocks and the delay the network
+        added, and the offset is only as good as that delay is small — which is
+        why the delay is printed beside it rather than hidden behind it.
+    </p>
+    <p class="lede">
+        Several exchanges are made each time and the quickest one wins. A mean
+        would be dragged around by the samples that got stuck behind something
+        else on the wire; the shortest round trip is the one with the least room
+        in it to have gone astray.
+    </p>
+</main>
+
+<footer>
+    Official time for Canada is maintained by the National Research Council —
+    <a href="https://nrc.canada.ca/en/web-clock/" rel="noopener">nrc.canada.ca/en/web-clock</a>.
+    This page is APK.audio's own clock, disciplined through this host, and is not
+    an NRC service. For a legally authoritative reading, use NRC's own clock.
+</footer>
+
+<script>
+"use strict";
+
+/* -------------------------------------------------------------- the zones
+
+   Canada's six, in the order the country runs, plus UTC and whatever this
+   browser is actually set to. Named by IANA zone rather than by offset,
+   because an offset is wrong twice a year and a zone never is. */
+const ZONES = [
+    { id: 'America/St_Johns',   label: 'Newfoundland — St. John’s' },
+    { id: 'America/Halifax',    label: 'Atlantic — Halifax' },
+    { id: 'America/Toronto',    label: 'Eastern — Toronto, Ottawa' },
+    { id: 'America/Winnipeg',   label: 'Central — Winnipeg' },
+    { id: 'America/Regina',     label: 'Central (no DST) — Regina' },
+    { id: 'America/Edmonton',   label: 'Mountain — Edmonton, Calgary' },
+    { id: 'America/Vancouver',  label: 'Pacific — Vancouver' },
+    { id: 'UTC',                label: 'UTC — Coordinated Universal Time' }
+];
+
+const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/* ------------------------------------------------------------ the reference
+
+   `offsetMs` is what has to be ADDED to this browser's clock to get official
+   time. Null until the first exchange lands, and the readout says so rather
+   than quietly showing the uncorrected local clock — a page that displays the
+   wrong number while it works out the right one has already been believed. */
+const ref = {
+    offsetMs: null,
+    delayMs: null,
+    at: null,
+    sync: null,
+    source: null,
+    resolutionNs: null,
+    failed: null
+};
+
+/* One NTP-style exchange. Returns null rather than throwing, because a single
+   lost sample is not an error — a burst of five expects to lose one now and
+   then, and only a burst that loses all five is news. */
+async function exchange() {
+    const t1 = Date.now();
+    let answer;
+    try {
+        answer = await fetch('/api/time', { cache: 'no-store' }).then(r => r.json());
+    } catch (err) {
+        return null;
+    }
+    const t4 = Date.now();
+
+    if (!answer || typeof answer.received_ms !== 'number') return null;
+
+    const t2 = answer.received_ms;
+    const t3 = answer.replied_ms;
+
+    return {
+        offset: ((t2 - t1) + (t3 - t4)) / 2,
+        delay: Math.max(0, (t4 - t1) - (t3 - t2)),
+        sync: answer.sync || null,
+        resolutionNs: answer.resolution_ns,
+        at: t4
+    };
+}
+
+/* A burst, keeping the quickest. Spaced rather than fired at once: five
+   simultaneous requests queue behind each other in the browser's own
+   connection pool and every one of them measures that queue instead of the
+   network. */
+async function synchronise(samples = 5) {
+    const got = [];
+
+    for (let i = 0; i < samples; i++) {
+        const sample = await exchange();
+        if (sample) got.push(sample);
+        if (i < samples - 1) await new Promise(r => setTimeout(r, 90));
+    }
+
+    if (!got.length) {
+        ref.failed = 'The time source did not answer. Showing this browser’s own clock, uncorrected.';
+        render();
+        return;
+    }
+
+    const best = got.reduce((a, b) => (b.delay < a.delay ? b : a));
+
+    ref.offsetMs = best.offset;
+    ref.delayMs = best.delay;
+    ref.sync = best.sync;
+    ref.source = best.sync && best.sync.source;
+    ref.resolutionNs = best.resolutionNs;
+    ref.at = best.at;
+    ref.failed = null;
+
+    render();
+}
+
+/* ------------------------------------------------------------- the display */
+
+const state = {
+    zone: LOCAL_ZONE,
+    hour12: false
+};
+
+function officialNow() {
+    return new Date(Date.now() + (ref.offsetMs || 0));
+}
+
+function parts(date) {
+    const got = {};
+    new Intl.DateTimeFormat('en-CA', {
+        timeZone: state.zone,
+        hour12: state.hour12,
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit',
+        timeZoneName: 'short'
+    }).formatToParts(date).forEach(part => { got[part.type] = part.value; });
+    return got;
+}
+
+function paintClock() {
+    const now = officialNow();
+    const p = parts(now);
+
+    /* Tenths, because the whole subject of the page is that the second is not
+       the resolution of the answer. They are drawn small — the tenth is
+       evidence that this is a measurement, not a digit anybody reads. */
+    const tenth = Math.floor((now.getTime() % 1000) / 100);
+
+    document.getElementById('time').innerHTML =
+        `${p.hour}:${p.minute}:${p.second}<span class="frac">.${tenth}</span>` +
+        (p.dayPeriod ? `<span class="meridiem">${p.dayPeriod}</span>` : '');
+
+    document.getElementById('date').textContent =
+        `${p.weekday}, ${p.month} ${p.day}, ${p.year}`;
+
+    document.getElementById('zoneLine').textContent =
+        `${state.zone} · ${p.timeZoneName}` +
+        (state.zone === LOCAL_ZONE ? ' · this browser’s own zone' : '');
+}
+
+/* How far the machine you are sitting at has drifted, said the way somebody
+   asks it: fast or slow, not signed. The sign convention is the one place this
+   is easy to get backwards — a POSITIVE offset means the browser is BEHIND
+   official time, so it is slow. */
+function driftSentence() {
+    if (ref.failed) return { text: ref.failed, why: '', klass: 'is-bad' };
+    if (ref.offsetMs === null) return { text: 'Measuring…', why: 'Taking the first exchange with the time source.', klass: '' };
+
+    const ms = ref.offsetMs;
+    const magnitude = Math.abs(ms);
+    const delay = ref.delayMs;
+
+    const shown = magnitude >= 1000
+        ? `${(magnitude / 1000).toFixed(2)} seconds`
+        : `${magnitude.toFixed(0)} ms`;
+
+    /* Inside the uncertainty, "fast" and "slow" are noise being read as news.
+       Half the round-trip delay is the honest floor: the offset cannot be
+       resolved finer than the trip it was measured across. */
+    const floor = Math.max(delay / 2, 2);
+
+    if (magnitude <= floor) {
+        return {
+            text: 'Your local clock agrees with official time.',
+            why: `Any difference is smaller than this measurement can resolve (±${floor.toFixed(0)} ms).`,
+            klass: 'is-good'
+        };
+    }
+
+    const direction = ms > 0 ? 'slow' : 'fast';
+    const klass = magnitude > 1000 ? 'is-bad' : 'is-warn';
+
+    return {
+        text: `Your local clock is ${shown} ${direction}.`,
+        why: `Measured to ±${floor.toFixed(0)} ms. The readout above has this corrected out; your operating system’s own clock has not.`,
+        klass
+    };
+}
+
+function syncSentence() {
+    const sync = ref.sync;
+    if (!sync) return { lamp: '', text: 'Unknown — the host did not report.' };
+
+    if (sync.synchronised === true) {
+        return { lamp: 'is-good', text: 'Synchronised — the host clock is being steered by NTP.' };
+    }
+    if (sync.synchronised === false) {
+        return {
+            lamp: 'is-bad',
+            text: sync.ntp_service
+                ? 'Not synchronised — the time service is running but has not converged.'
+                : 'Not synchronised — no time service is running on the host. This clock is free running.'
+        };
+    }
+    return { lamp: 'is-warn', text: 'Unknown — this host does not report its discipline.' };
+}
+
+function render() {
+    const drift = driftSentence();
+    const box = document.getElementById('drift');
+    box.className = 'drift ' + drift.klass;
+    document.getElementById('driftLine').textContent = drift.text;
+    document.getElementById('driftWhy').textContent = drift.why;
+
+    const sync = syncSentence();
+    document.getElementById('factSync').innerHTML =
+        `<span class="lamp ${sync.lamp}"></span>${sync.text}`;
+
+    /* Never reached, as opposed to not yet. A dash is what an answer looks
+       like while it is on its way; an answer that is not coming has to say so,
+       or the panel that exists to state this page's error is the one part of
+       it that is quiet about its own. */
+    const unmeasured = ref.failed ? 'unmeasured — the host never answered' : '—';
+
+    document.getElementById('factSource').textContent = ref.source
+        ? `This host, zone ${ref.source} — disciplined to NRC official time upstream`
+        : ref.failed
+            ? 'This browser’s own clock — /api/time was not reached'
+            : 'This host, over /api/time';
+
+    document.getElementById('factDelay').textContent =
+        ref.delayMs === null ? unmeasured : `${ref.delayMs.toFixed(1)} ms round trip`;
+
+    document.getElementById('factUncertainty').textContent =
+        ref.delayMs === null ? unmeasured
+            : `±${Math.max(ref.delayMs / 2, 2).toFixed(1)} ms` +
+              (ref.resolutionNs ? ` · host clock resolves to ${ref.resolutionNs} ns` : '');
+
+    document.getElementById('factOffset').textContent =
+        ref.offsetMs === null
+            ? (ref.failed ? 'none — nothing is being corrected out' : '—')
+            : `${ref.offsetMs >= 0 ? '+' : '−'}${Math.abs(ref.offsetMs).toFixed(1)} ms added to this browser’s clock`;
+
+    document.getElementById('factLast').textContent =
+        ref.at === null ? unmeasured : new Date(ref.at).toLocaleTimeString('en-CA');
+
+    /* And the readout stops claiming to be the thing it cannot measure. It
+       keeps ticking — a clock that blanks is less use than a clock that says
+       what it is — but it is no longer presented as official time. */
+    const neverMeasured = ref.offsetMs === null && Boolean(ref.failed);
+    document.getElementById('readout').classList.toggle('is-unverified', neverMeasured);
+    document.getElementById('unverified').hidden = !neverMeasured;
+}
+
+/* --------------------------------------------------------------- wiring */
+
+function buildZonePicker() {
+    const pick = document.getElementById('zone');
+
+    /* The browser's own zone leads, because it is the one the person reading
+       this is actually living in — and if it is already one of the six it is
+       not offered twice. */
+    const known = ZONES.some(z => z.id === LOCAL_ZONE);
+    const list = known ? ZONES.slice() : [{ id: LOCAL_ZONE, label: `${LOCAL_ZONE} — this browser` }, ...ZONES];
+
+    list.forEach(zone => {
+        const option = document.createElement('option');
+        option.value = zone.id;
+        option.textContent = zone.label;
+        if (zone.id === state.zone) option.selected = true;
+        pick.appendChild(option);
+    });
+
+    pick.onchange = () => { state.zone = pick.value; paintClock(); };
+}
+
+function wireFormat() {
+    const twelve = document.getElementById('fmt12');
+    const twentyFour = document.getElementById('fmt24');
+
+    const set = (hour12) => {
+        state.hour12 = hour12;
+        twelve.setAttribute('aria-pressed', String(hour12));
+        twentyFour.setAttribute('aria-pressed', String(!hour12));
+        paintClock();
+    };
+
+    twelve.onclick = () => set(true);
+    twentyFour.onclick = () => set(false);
+}
+
+buildZonePicker();
+wireFormat();
+render();
+paintClock();
+
+document.getElementById('resync').onclick = () => synchronise();
+
+/* Every frame, because the tenths are shown and anything slower than the
+   screen makes them stutter. A wall clock is the one thing on a bench that is
+   allowed to cost a repaint. */
+(function tick() {
+    paintClock();
+    requestAnimationFrame(tick);
+})();
+
+/* The first exchange immediately, then a minute apart. A host that is itself
+   disciplined does not wander far in a minute, and a page that re-measures
+   every second is measuring its own traffic. */
+synchronise();
+setInterval(() => synchronise(3), 60000);
+
+/* A laptop that was asleep has a clock that may be badly wrong and an offset
+   that is certainly stale, so coming back is the one moment worth a full
+   burst rather than waiting out the interval. */
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) synchronise();
+});
+</script>
+
+</body>
+</html>

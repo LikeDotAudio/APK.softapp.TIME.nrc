@@ -1,0 +1,21 @@
+{
+  "id": "TIME-NRC-Official-Time",
+  "name": "Official Time",
+  "icon": "🇨🇦",
+  "entry": "index.html",
+  "tech": "web",
+  "group": "Utilities",
+  "subGroup": "01 · Source",
+  "kind": "web",
+  "class": "execution",
+  "topic": "APK.audio/Gui/Softapps/TIME/OfficialTime",
+  "requires": [
+    "/api/time"
+  ],
+  "stage": "01",
+  "role": "execution",
+  "description": "The clock of record for this bench: NRC official time, reached through this host, with the drift of your own screen measured against it.",
+  "feeds": [
+    "APK:Softapps/TIME/NRC Time Signal"
+  ]
+}
