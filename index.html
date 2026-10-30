@@ -31,7 +31,8 @@
     at each stage, because a clock that will not tell you its error is not a
     measurement, it is a decoration.
 
-    Served from APK:OS/server.py, or this page measures nothing: /api/time is
+    Served by the OS API (PODS/POD.THIN/WEB.OsApi/SRC/server.py, GET /api/time),
+    or this page measures nothing: /api/time is
     the middle link of that chain, and it is the only link this page can see.
     Opened from disk, served by TuneOfDay's run.py, or published to apk.audio —
     where there is no Python at all — the fetch fails and the readout falls back

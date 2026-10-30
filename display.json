@@ -16,6 +16,6 @@
   "role": "execution",
   "description": "The clock of record for this bench: NRC official time, reached through this host, with the drift of your own screen measured against it.",
   "feeds": [
-    "APK:Softapps/TIME/NRC Time Signal"
+    "APK:Softapps/TIME/TIME.SynchNTP-NRCtimeSignal"
   ]
 }
