@@ -42,6 +42,9 @@ Open it through the OS shell, which serves `/api/time`. Any other static server 
 
 ---
 
+## 📚 Wiki
+The depth lives in the wiki: [Documentation/README.md](Documentation/README.md) — principles, architecture, delivery.
+
 ## 🛣 Plans
 Plans live only in the monorepo roadmap: `Documentation/🛣Roadmap/roadmap.htm`.
 
