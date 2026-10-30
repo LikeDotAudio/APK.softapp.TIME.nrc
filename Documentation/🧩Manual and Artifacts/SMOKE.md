@@ -13,4 +13,4 @@ Is `TIME.nrc` deployed? Written by `.apk.scripts/smoke.py` from the module's own
 
 Re-run: `python3 .apk.scripts/smoke.py PODS/POD.THIN/Softapps/TIME/TIME.nrc`
 
-<!-- smoke:sig a63e81ab3bba since 2026-10-30 12:51 EDT -->
+<!-- smoke:sig 241b57c42a2c since 2026-10-30 12:51 EDT -->
