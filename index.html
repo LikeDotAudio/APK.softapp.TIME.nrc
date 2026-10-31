@@ -58,6 +58,7 @@
     round trip is the one with the least room in it to have gone astray.
 -->
 
+<link rel="stylesheet" href="vendor/apk-contracts/apk-tokens.css">
 <style>
     /* The government-document look, because it is the right one: a number
        somebody is going to set a clock by should be set in something plain, on
@@ -70,10 +71,15 @@
         --page: #ffffff;
         --panel: #f5f5f5;
         --flag: #d3222a;
-        --good: #1a7f37;
-        --warn: #b06000;
-        --bad: #c22;
-        --accent: rgb(244, 144, 44);
+        /* State tones and the accent are the contract's tokens
+           (contracts/tokens/state.json, brand.json), vendored at
+           vendor/apk-contracts/apk-tokens.css: good / kinda / dead. The page
+           keeps its government-document look everywhere else; it does not
+           keep its own idea of what "good" looks like. */
+        --good: var(--apk-state-good);
+        --warn: var(--apk-state-kinda);
+        --bad: var(--apk-state-dead);
+        --accent: var(--apk-accent);
     }
 
     * { box-sizing: border-box; }
