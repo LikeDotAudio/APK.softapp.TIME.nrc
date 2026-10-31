@@ -1,6 +1,8 @@
 # TIME.nrc delivery
 
-One static HTML file. No build, no dependencies, no tests.
+One static HTML file, no build. It imports its `/api/time` client from the sibling
+TIME.SynchNTP-NRCtimeSignal (`dist/referenceSync.js`), which must be served beside it.
+`npm test` (node ≥ 22; nothing to install) runs `tests/feed.test.js` and that client's contract test.
 
 - **Repository:** https://github.com/LikeDotAudio/APK.softapp.TIME.nrc, a submodule of APK.audio at
   `PODS/POD.THIN/Softapps/TIME/TIME.nrc`.
@@ -11,5 +13,13 @@ One static HTML file. No build, no dependencies, no tests.
   (`PODS/POD.THIN/WEB.OsApi/SRC/server.py`). Anywhere else the page runs in its unverified mode.
 - **After an edit:** `up-stack.sh WEB.Frontend-Assets`
   (`PODS/POD.manager/MANAGER.Docktor/K8/up-stack.sh`), commit here, bump the pointer in APK.audio.
-- **Not automated:** tests (none), CI (none), any public site.
+- **Not automated:** CI (none — `npm test` is the one local command), any public site.
 - **Smoke:** [SMOKE.md](../🧩Manual%20and%20Artifacts/SMOKE.md), written by `.apk.scripts/smoke.py`.
+
+## Delivered from the 2026-10-30 audit
+
+Part of the APK:OS shell (the "Official Time" tile, Utilities · 01 Source).
+
+- **One `/api/time` client** — the inline `exchange()` / `synchronise()` copy is gone; `index.html` (now a module script) imports TIME.SynchNTP-NRCtimeSignal's `dist/referenceSync.js`, the repo its `display.json` `feeds` already names. Imported dynamically, so a page served without its sibling still ticks and says "the /api/time client … could not be loaded". Verified: `tests/feed.test.js` (import = feeds entry, exports present, no private copy left); headless Chrome load with and without the sibling.
+- **Contract test for `GET /api/time`** — `npm test` here runs the shared client's `api-time.test.js`, which parses the real WEB.OsApi `server_time()` answer (`received_ms`, `replied_ms`, `resolution_ns` numeric; `sync.synchronised` true/false/null) with the page's own parser, so an OsApi change fails a test instead of degrading the page silently. `API_TIME_URL=<node>/api/time` also checks a live node; wiring that into smoke.py is a root handoff.
+- **Versioned reply** — the shared `parseTimeReply` reads `v` (absent = 1) and refuses any other version with a named reason into `ref.failed`, shown on the readout. Handoff filed for WEB.OsApi to send `v: 1`.

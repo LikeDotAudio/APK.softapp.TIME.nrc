@@ -364,8 +364,30 @@
     an NRC service. For a legally authoritative reading, use NRC's own clock.
 </footer>
 
-<script>
-"use strict";
+<script type="module">
+/* The /api/time client is TIME.SynchNTP-NRCtimeSignal's — the repo this page
+   names in display.json `feeds` — not a copy of it: the exchange, the
+   burst-and-keep-quickest, the reply contract (versioned; an unknown version is
+   refused by name into `ref.failed`) and their tests live there
+   (src/timeApi.ts, api-time.test.js). tests/feed.test.js holds this import to
+   the `feeds` entry.
+
+   Imported dynamically so a page served without its sibling still ticks: the
+   readout falls back to this browser's clock, flagged unverified, with the
+   reason in `ref.failed` — the same honesty as an unanswered /api/time. */
+const TIME_CLIENT = '../TIME.SynchNTP-NRCtimeSignal/dist/referenceSync.js';
+let ref = { offsetMs: null, delayMs: null, at: null, sync: null, source: null, resolutionNs: null, failed: null };
+let measure = async (samples, done) => {
+    ref.failed = `the /api/time client (${TIME_CLIENT}) could not be loaded`;
+    done();
+};
+try {
+    const client = await import(TIME_CLIENT);
+    ref = client.ref;
+    measure = client.synchronise;
+} catch (err) {
+    console.warn('Official Time: shared time client not loaded', err);
+}
 
 /* -------------------------------------------------------------- the zones
 
@@ -391,73 +413,12 @@ const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
    time. Null until the first exchange lands, and the readout says so rather
    than quietly showing the uncorrected local clock — a page that displays the
    wrong number while it works out the right one has already been believed. */
-const ref = {
-    offsetMs: null,
-    delayMs: null,
-    at: null,
-    sync: null,
-    source: null,
-    resolutionNs: null,
-    failed: null
-};
+/* `ref` is the shared module's: offsetMs, delayMs, sync, source, resolutionNs,
+   at, and `failed` — why the last burst measured nothing, or null. */
 
-/* One NTP-style exchange. Returns null rather than throwing, because a single
-   lost sample is not an error — a burst of five expects to lose one now and
-   then, and only a burst that loses all five is news. */
-async function exchange() {
-    const t1 = Date.now();
-    let answer;
-    try {
-        answer = await fetch('/api/time', { cache: 'no-store' }).then(r => r.json());
-    } catch (err) {
-        return null;
-    }
-    const t4 = Date.now();
-
-    if (!answer || typeof answer.received_ms !== 'number') return null;
-
-    const t2 = answer.received_ms;
-    const t3 = answer.replied_ms;
-
-    return {
-        offset: ((t2 - t1) + (t3 - t4)) / 2,
-        delay: Math.max(0, (t4 - t1) - (t3 - t2)),
-        sync: answer.sync || null,
-        resolutionNs: answer.resolution_ns,
-        at: t4
-    };
-}
-
-/* A burst, keeping the quickest. Spaced rather than fired at once: five
-   simultaneous requests queue behind each other in the browser's own
-   connection pool and every one of them measures that queue instead of the
-   network. */
-async function synchronise(samples = 5) {
-    const got = [];
-
-    for (let i = 0; i < samples; i++) {
-        const sample = await exchange();
-        if (sample) got.push(sample);
-        if (i < samples - 1) await new Promise(r => setTimeout(r, 90));
-    }
-
-    if (!got.length) {
-        ref.failed = 'The time source did not answer. Showing this browser’s own clock, uncorrected.';
-        render();
-        return;
-    }
-
-    const best = got.reduce((a, b) => (b.delay < a.delay ? b : a));
-
-    ref.offsetMs = best.offset;
-    ref.delayMs = best.delay;
-    ref.sync = best.sync;
-    ref.source = best.sync && best.sync.source;
-    ref.resolutionNs = best.resolutionNs;
-    ref.at = best.at;
-    ref.failed = null;
-
-    render();
+/* A burst, then redraw. */
+function synchronise(samples = 5) {
+    return measure(samples, render);
 }
 
 /* ------------------------------------------------------------- the display */
@@ -509,7 +470,7 @@ function paintClock() {
    is easy to get backwards — a POSITIVE offset means the browser is BEHIND
    official time, so it is slow. */
 function driftSentence() {
-    if (ref.failed) return { text: ref.failed, why: '', klass: 'is-bad' };
+    if (ref.failed) return { text: 'The time source did not answer. Showing this browser’s own clock, uncorrected.', why: ref.failed, klass: 'is-bad' };
     if (ref.offsetMs === null) return { text: 'Measuring…', why: 'Taking the first exchange with the time source.', klass: '' };
 
     const ms = ref.offsetMs;

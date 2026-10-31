@@ -18,8 +18,8 @@ if not in the list, Newfoundland, Atlantic, Eastern, Central, Regina, Mountain, 
 | Function | Line | Role |
 |---|---:|---|
 | `ZONES` | 375 | Zone list (IANA ids) |
-| `exchange()` | 407 | One `GET /api/time`; returns offset, delay, `sync`, `resolution_ns`, or `null` |
-| `synchronise(n)` | 435 | Burst of `n`, keep the lowest delay, write `ref` |
+| `TIME_CLIENT` import | ~378 | Dynamic import of `../TIME.SynchNTP-NRCtimeSignal/dist/referenceSync.js` (`ref`, `synchronise`); on failure `ref.failed` says so |
+| `synchronise(n)` | — | Shared burst of `n`, keep the lowest delay, write `ref`, then `render()` |
 | `officialNow()` | 470 | `Date.now() + ref.offsetMs` |
 | `paintClock()` | 486 | The large readout in the chosen zone |
 | `driftSentence()` / `syncSentence()` | 511 / 546 | The panel's prose |
@@ -33,4 +33,5 @@ Re-sync: 5 samples on load and on Re-synchronise, 5 when the tab becomes visible
 
 `GET /api/time` is `server_time()` in `PODS/POD.THIN/WEB.OsApi/SRC/server.py`: `received_ms`,
 `received_ns`, `replied_ms`, `resolution_ns`, `sync` (`synchronised`, `source`, …) and `server`.
-`TIME.SynchNTP-NRCtimeSignal` makes the same exchange to place its time signal.
+Both pages use one client (`TIME.SynchNTP-NRCtimeSignal/src/timeApi.ts`), whose `api-time.test.js`
+parses the real `server_time()`; `npm test` here runs it too, plus `tests/feed.test.js`.

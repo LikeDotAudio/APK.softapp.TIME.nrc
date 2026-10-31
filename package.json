@@ -1,0 +1,9 @@
+{
+  "name": "apk-softapp-time-nrc",
+  "private": true,
+  "type": "module",
+  "description": "No build. npm test: the page's /api/time client is TIME.SynchNTP-NRCtimeSignal's (tests/feed.test.js), and that client's contract test against the real WEB.OsApi server_time().",
+  "scripts": {
+    "test": "node --test tests/*.test.js && node ../TIME.SynchNTP-NRCtimeSignal/api-time.test.js"
+  }
+}
