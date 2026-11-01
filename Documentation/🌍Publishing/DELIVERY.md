@@ -27,3 +27,6 @@ Part of the APK:OS shell (the "Official Time" tile, Utilities · 01 Source).
 ### From the SDK/contracts audit (LOOSE-sdk-time-nrc)
 
 - **WS-07 State tones from the token** — `vendor/apk-contracts/apk-tokens.css` vendored and linked; the page's `--good/--warn/--bad` are now `var(--apk-state-good/-kinda/-dead)` (state.json) and `--accent` is `var(--apk-accent)`, so the sync lamp and drift border draw the contract's tones. No print-on-white variants invented. Verified: `vendor_contract_web.py --check` ok; `npm test` passes.
+
+## Releases
+- **Released `2.0.0`, tag `v2.0.0`** (2026-11-01, ROAD-3452, the owner's V2) — no SDK pin; every manifest says 2.0.0; GitHub release `v2.0.0`.
