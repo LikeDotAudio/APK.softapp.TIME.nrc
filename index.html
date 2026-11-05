@@ -318,7 +318,8 @@
     </div>
 
     <h2>🔗 The chain</h2>
-    <table class="facts">
+    <div class="apk-table-host" data-apk-table-host="time-nrc-chain" data-apk-opts='{"id":"time-nrc-chain","className":"facts","sortable":false}'>
+        <template data-apk-part="body">
         <tr>
             <th>Time source</th>
             <td id="factSource">—</td>
@@ -343,7 +344,8 @@
             <th>Last exchange</th>
             <td id="factLast">—</td>
         </tr>
-    </table>
+        </template>
+    </div>
 
     <h2>📏 How this is measured</h2>
     <p class="lede">
@@ -370,6 +372,10 @@
     an NRC service. For a legally authoritative reading, use NRC's own clock.
 </footer>
 
+<!-- THE ONE TABLE (FrontEnd/shared/apk-table.*, vendored; check.sh webshared). Here, after
+     the facts host and before the module that writes the facts, so the host is a
+     table (its cells keep their ids) by the time anything looks it up. -->
+<script src="./vendor/apk-table/apk-table.js"></script>
 <script type="module">
 /* The /api/time client is TIME.SynchNTP-NRCtimeSignal's — the repo this page
    names in display.json `feeds` — not a copy of it: the exchange, the
