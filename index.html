@@ -316,6 +316,8 @@
         <strong id="driftLine">Measuring…</strong>
         <span class="why" id="driftWhy">Taking the first exchange with the time source.</span>
     </div>
+    <!-- What to do when the time source did not answer (APKSoftapp.showProblem). -->
+    <div id="problem"></div>
 
     <h2>🔗 The chain</h2>
     <div class="apk-table-host" data-apk-table-host="time-nrc-chain" data-apk-opts='{"id":"time-nrc-chain","className":"facts","sortable":false}'>
@@ -375,6 +377,8 @@
 <!-- THE ONE TABLE (FrontEnd/shared/apk-table.*, vendored; check.sh webshared). Here, after
      the facts host and before the module that writes the facts, so the host is a
      table (its cells keep their ids) by the time anything looks it up. -->
+<script src="./vendor/apk-contracts/apk-contracts.global.js"></script>
+<script src="./vendor/apk-softapp/apk-softapp.js"></script>
 <script src="./vendor/apk-table/apk-table.js"></script>
 <script type="module">
 /* The /api/time client is TIME.SynchNTP-NRCtimeSignal's — the repo this page
@@ -399,6 +403,45 @@ try {
     measure = client.synchronise;
 } catch (err) {
     console.warn('Official Time: shared time client not loaded', err);
+}
+
+const SDK = window.APKSoftapp || null;
+SDK?.describe({
+    name: 'Official time',
+    does: 'Shows NRC official time of Canada as this host keeps it, and how far this browser\'s clock is off.',
+    inputs: [
+        { name: 'Host clock', from: 'GET /api/time on this host (WEB.OsApi), a burst of exchanges, quickest kept', kind: 'http' },
+        { name: 'Time client', from: TIME_CLIENT, kind: 'file' },
+        { name: 'This browser\'s clock and zone', from: 'Date.now() and Intl', kind: 'browser' }
+    ],
+    outputs: [
+        { name: 'Corrected readout', to: 'the clock on this page (tenths), flagged unverified when /api/time never answered' },
+        { name: 'Drift sentence and chain table', to: 'fast/slow by how much, round-trip delay, uncertainty, host NTP discipline' }
+    ],
+    controls: [
+        { name: 'Time zone', how: 'pick one of Canada\'s zones, UTC or this browser\'s own' },
+        { name: '12 hr / 24 hr', how: 'click to switch the readout' },
+        { name: 'Re-synchronise', how: 'click for a fresh 5-exchange burst (also every minute and on returning to the tab)' }
+    ],
+    problems: ['fetch_failed', 'timeout', 'http_not_found', 'bad_json', 'sdk_missing']
+});
+
+/* A failed burst says what to do, once per distinct reason; a later success clears it. */
+let shownFailure = null;
+function sayProblem() {
+    const slot = document.getElementById('problem');
+    if (!ref.failed) { if (shownFailure) slot.textContent = ''; shownFailure = null; return; }
+    if (!SDK || ref.failed === shownFailure) return;
+    shownFailure = ref.failed;
+    SDK.showProblem('fetch_failed', {
+        into: slot,
+        subject: '/api/time',
+        detail: ref.failed,
+        fix: ['Open /api/time in a new tab: it should answer JSON with the host\'s time.',
+              'If this page was opened as a file or from a site with no WEB.OsApi behind it, open it through the bench (:8080) instead.'],
+        onRetry: () => { shownFailure = null; synchronise(); },   // close() ran onClose first
+        onClose: () => { shownFailure = ref.failed; }
+    });
 }
 
 /* -------------------------------------------------------------- the zones
@@ -579,6 +622,7 @@ function render() {
     const neverMeasured = ref.offsetMs === null && Boolean(ref.failed);
     document.getElementById('readout').classList.toggle('is-unverified', neverMeasured);
     document.getElementById('unverified').hidden = !neverMeasured;
+    sayProblem();
 }
 
 /* --------------------------------------------------------------- wiring */
