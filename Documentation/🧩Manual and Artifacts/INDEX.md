@@ -8,5 +8,6 @@ How to use it and how it is built.
 | Page | What |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | TIME.nrc architecture |
+| [INTERFACES.md](INTERFACES.md) | APK.softapp.TIME.nrc — interfaces and deployment |
 | [SMOKE.md](SMOKE.md) | Smoke test — TIME.nrc |
 <!-- /wiki:index -->
