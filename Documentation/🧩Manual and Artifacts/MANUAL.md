@@ -15,7 +15,7 @@ The Official Time app shows the time of the host. The host follows the official 
 
 ![The Official Time page with the readout and the chain table](../%F0%9F%93%B8Shots/official-time.png)
 
-The picture was made with a test reply for `/api/time`. The values are not from a real host.
+The picture shows a test reply for `/api/time`. The values are not from a real host.
 
 | Area | Content |
 | --- | --- |
